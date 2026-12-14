@@ -385,6 +385,13 @@ function SitesTab({ call, sudo, onOpenFile }: { call: Call; sudo: boolean; onOpe
       <label className="check note" style={{ marginBottom: 8 }}>
         <input type="checkbox" checked={onlyPhp} onChange={(e) => setOnlyPhp(e.target.checked)} /> Solo webs con PHP
       </label>
+      {shown.length === 0 ? (
+        <div className="empty-note">
+          {data.sites.length === 0
+            ? 'No se encontraron vhosts de Apache (sites-enabled ni conf.d).'
+            : 'Ninguna web ejecuta PHP: todas son estáticas. Quita «Solo webs con PHP» para verlas.'}
+        </div>
+      ) : (
       <div className="result-table-wrap">
         <table className="result-table">
           <thead>
@@ -430,6 +437,7 @@ function SitesTab({ call, sudo, onOpenFile }: { call: Call; sudo: boolean; onOpe
           </tbody>
         </table>
       </div>
+      )}
     </>
   )
 }
