@@ -17,6 +17,7 @@ import {
 } from '@shared/modules'
 import { shellQuote } from '@shared/shell'
 import { performanceHandlers, performanceSchemas } from './performance'
+import { phpHandlers, phpSchemas } from './php'
 import { securityHandlers, securitySchemas } from './security'
 import { outputText, runScript } from './ssh/commands'
 import type { ServerSession } from './ssh/sessions'
@@ -46,7 +47,8 @@ const schemas: { [K in ModuleCall]: z.ZodType<ModuleCalls[K]['args']> } = {
   'mysql.query': z.object({ query: z.enum(['databases', 'status', 'processlist']), sudo: z.boolean() }),
   'mysql.kill': z.object({ id: z.number().int().positive(), sudo: z.boolean() }),
   ...securitySchemas,
-  ...performanceSchemas
+  ...performanceSchemas,
+  ...phpSchemas
 }
 
 const text = (buffer: Buffer) => buffer.toString('utf8')
@@ -211,7 +213,8 @@ const handlers: Handlers = {
     await mysql(session, `KILL ${id}`, sudo)
   },
   ...securityHandlers,
-  ...performanceHandlers
+  ...performanceHandlers,
+  ...phpHandlers
 }
 
 export function isModuleCall(call: unknown): call is ModuleCall {
@@ -228,6 +231,7 @@ const DETECT = `
 [ -r /proc/stat ] && echo performance
 command -v systemctl >/dev/null 2>&1 && echo services
 if command -v apache2ctl >/dev/null 2>&1 || command -v apachectl >/dev/null 2>&1 || command -v httpd >/dev/null 2>&1; then echo apache; fi
+{ command -v php || command -v php-fpm || ls -d /etc/php/*/; } >/dev/null 2>&1 && echo php
 if command -v mariadbd >/dev/null 2>&1 || command -v mysqld >/dev/null 2>&1 || command -v mariadb >/dev/null 2>&1 || command -v mysql >/dev/null 2>&1; then echo mysql; fi
 command -v ss >/dev/null 2>&1 && echo security
 true

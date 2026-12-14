@@ -6,7 +6,7 @@ import { inflateRawSync } from 'node:zlib'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { effectiveAccess, type McpActivity, type McpApprovalRequest } from '@shared/mcp'
+import { migrateProdAccess, type McpActivity, type McpApprovalRequest } from '@shared/mcp'
 import { SUDO_PASSWORD_REQUIRED } from '@shared/modules'
 import type { ServerConfig } from '@shared/types'
 import { buildMcpb, listTools } from '../src/main/mcp/bundle'
@@ -108,6 +108,21 @@ describe('servidor MCP', () => {
           }
         }
         if (call === 'performance.history') return { status: 'missing', points: [], interval: null, collecting: null, warning: null }
+        if (call === 'php.pools') {
+          return {
+            pools: [
+              { version: '8.2', name: 'api', maxChildren: 10, rss: { total: 204800, average: 102400, max: 153600 }, pss: { total: 102400, average: 51200, max: 61440 } }
+            ],
+            masters: [{ version: '8.2', pid: 1, config: '/etc/php/8.2/fpm/php-fpm.conf', uptimeSeconds: 10, rssKb: 20480 }],
+            logs: [],
+            pssUnavailable: false
+          }
+        }
+        if (call === 'php.sites') {
+          const site = (name: string, kind: string, warnings: string[]) => ({ name, app: { kind }, warnings })
+          return { sites: [site('api.example.com', 'laravel', ['El cron usa PHP 8.2 y la web 8.5.']), site('web.example.com', 'static', [])], cronUnavailable: false }
+        }
+        if (call === 'php.reload') return { ok: true, text: 'test is successful' }
         throw new Error(`inesperado ${call}`)
       }) as never,
       exec: async (_s, command, { sudo }) => {
@@ -151,10 +166,37 @@ describe('servidor MCP', () => {
     expect(stored.token).toBe(status.token)
   })
 
-  it('en producción «sin preguntar» se rebaja a «con aprobación»', () => {
-    expect(effectiveAccess('prod', 'execute')).toBe('confirm')
-    expect(effectiveAccess('dev', 'execute')).toBe('execute')
-    expect(effectiveAccess('prod', undefined)).toBe('off')
+  it('al migrar, «sin preguntar» en producción pasa a «con aprobación» (era lo que valía antes de 0.8.0)', () => {
+    const environments = { a: 'dev', p: 'prod', q: 'prod' } as const
+    expect(migrateProdAccess({ a: 'execute', p: 'execute', q: 'read' }, environments)).toEqual({ a: 'execute', p: 'confirm', q: 'read' })
+    expect(migrateProdAccess({ a: 'execute', q: 'confirm' }, environments)).toBeNull()
+  })
+
+  it('migra una sola vez la configuración anterior; después «sin preguntar» en producción se respeta', async () => {
+    const old = await mkdtemp(join(tmpdir(), 'gestor-mcp-old-'))
+    const file = join(old, 'mcp.json')
+    await writeFile(file, JSON.stringify({ enabled: false, port: 47999, token: 'x'.repeat(43), access: { p: 'execute', b: 'execute', a: 'read' } }))
+    const controller = (dir: string) =>
+      new McpController({
+        dataDir: dir,
+        version: '0.0.0-test',
+        servers: async () => [server('a', 'Web'), server('b', 'BD'), server('p', 'Prod', 'prod')],
+        appSessions: { isConnected: () => false, get: () => ({}) as ServerSession },
+        openSession: async () => ({}) as ServerSession,
+        call: (async () => undefined) as never,
+        exec: async () => ({ code: 0, stdout: '', stderr: '', truncated: false }),
+        geoLookup: async () => ({})
+      })
+    try {
+      const first = controller(old)
+      expect((await first.status()).access).toEqual({ p: 'confirm', b: 'execute', a: 'read' })
+      expect(JSON.parse(await readFile(file, 'utf8'))).toMatchObject({ accessVersion: 2, token: 'x'.repeat(43), access: { p: 'confirm' } })
+
+      await first.setAccess('p', 'execute')
+      expect((await controller(old).status()).access.p).toBe('execute')
+    } finally {
+      await rm(old, { recursive: true, force: true })
+    }
   })
 
   it('solo enseña los servidores con acceso y resume los datos', async () => {
@@ -240,18 +282,43 @@ describe('servidor MCP', () => {
     expect(activity.find((a) => a.tool === 'run_command' && a.ok)?.detail).toBe('sudo uptime')
   })
 
-  it('«sin preguntar» ejecuta directamente, salvo en producción', async () => {
+  it('«sin preguntar» ejecuta directamente, también en producción, y el agente sabe el entorno', async () => {
     await mcp.setAccess('b', 'execute')
     await mcp.setAccess('p', 'execute')
     await mcp.setEnabled(true)
     const client = await connect()
     await client.callTool({ name: 'run_command', arguments: { server: 'BD', command: 'df -h' } })
-    expect(asked).toEqual([])
     await client.callTool({ name: 'run_command', arguments: { server: 'Prod', command: 'df -h' } })
-    expect(asked.map((a) => a.serverName)).toEqual(['Prod'])
+    expect(asked).toEqual([])
+    expect(execs.map((e) => e.command)).toEqual(['df -h', 'df -h'])
+    const servers = JSON.parse(text(await client.callTool({ name: 'list_servers', arguments: {} })))
+    expect(servers.find((s: { id: string }) => s.id === 'p')).toMatchObject({ environment: 'prod', access: 'execute' })
     // BD y Prod no están conectados en la app: el agente abre su propia conexión (una por servidor).
     await client.callTool({ name: 'run_command', arguments: { server: 'BD', command: 'free' } })
     expect(opened).toEqual(['b', 'p'])
+    await client.close()
+  })
+
+  it('PHP: lectura con solo lectura; recargar FPM pide ejecución y aprobación', async () => {
+    await mcp.setAccess('a', 'read')
+    await mcp.setEnabled(true)
+    const client = await connect()
+    const pools = JSON.parse(text(await client.callTool({ name: 'php_fpm_pools', arguments: { server: 'Web' } })))
+    expect(pools).toMatchObject({ memoryKind: 'pss', pools: [{ name: 'api', memory: { averageMb: 50, maxMb: 60 }, worstCaseMb: 500 }], masters: [{ rssMb: 20 }] })
+    const sites = JSON.parse(text(await client.callTool({ name: 'php_sites', arguments: { server: 'Web' } })))
+    expect(sites).toMatchObject({ totalSites: 2, withWarnings: 1, sites: [{ name: 'api.example.com' }] })
+    expect(calls.map((c) => c.args)).toEqual([{ sudo: true }, { sudo: true }])
+
+    const denied = await client.callTool({ name: 'php_fpm_reload', arguments: { server: 'Web', version: '8.2' } })
+    expect(text(denied)).toMatch(/solo lectura/)
+    const bad = await client.callTool({ name: 'php_fpm_reload', arguments: { server: 'Web', version: '8.2; reboot' } })
+    expect(bad.isError).toBe(true)
+
+    await mcp.setAccess('a', 'confirm')
+    const ok = JSON.parse(text(await client.callTool({ name: 'php_fpm_reload', arguments: { server: 'Web', version: '8.2' } })))
+    expect(ok).toEqual({ ok: true, text: 'test is successful' })
+    expect(asked[0]).toMatchObject({ title: 'Probar y recargar PHP-FPM 8.2', sudo: true })
+    expect(calls.at(-1)).toEqual({ call: 'php.reload', args: { version: '8.2' } })
     await client.close()
   })
 

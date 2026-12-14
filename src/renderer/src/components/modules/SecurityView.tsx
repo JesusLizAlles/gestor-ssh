@@ -19,7 +19,7 @@ import type { ServerSummary } from '@shared/types'
 import { useModuleCall } from '../../lib/sudo'
 import { ConfirmDialog } from '../ConfirmDialog'
 import { Icon } from '../Icon'
-import { SubTabs } from './common'
+import { SubTabs, useStoredFlag } from './common'
 import { Country, countryName, flag, useCountries, useGeo } from '../../lib/geo'
 import { formatSize } from '@shared/format'
 
@@ -29,29 +29,6 @@ interface Props {
 
 type Tab = 'summary' | 'connections' | 'ports' | 'ssh' | 'sessions' | 'fail2ban' | 'firewall'
 type BanRequest = { ip: string; jail: string; ban: boolean }
-
-/** «Usar sudo» por servidor (comodidad: se recuerda en este equipo). */
-function useStoredFlag(key: string, initial: boolean): [boolean, (value: boolean) => void] {
-  const [value, setValue] = useState(() => {
-    try {
-      const stored = localStorage.getItem(key)
-      return stored === null ? initial : stored === '1'
-    } catch {
-      return initial
-    }
-  })
-  return [
-    value,
-    (next) => {
-      setValue(next)
-      try {
-        localStorage.setItem(key, next ? '1' : '0')
-      } catch {
-        // Sin almacenamiento: dura lo que la pestaña.
-      }
-    }
-  ]
-}
 
 /** Carga con estado; `deps` cambia → se vuelve a cargar. `intervalMs` refresca solo. */
 function useData<T>(fn: () => Promise<T>, intervalMs: number | null = null) {

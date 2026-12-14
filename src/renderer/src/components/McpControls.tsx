@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import {
   claudeCodeCommand,
-  effectiveAccess,
   MCP_ACCESS_LABEL,
   MCP_ACCESS_LEVELS,
   type McpAccess,
@@ -11,6 +10,7 @@ import {
   type McpStatus
 } from '@shared/mcp'
 import type { ServerSummary } from '@shared/types'
+import { ConfirmDialog } from './ConfirmDialog'
 
 /**
  * Servidor MCP para Claude: botón en la barra de estado (con indicador), diálogo de configuración
@@ -104,6 +104,8 @@ function McpDialog({ status, activity, onClose }: { status: McpStatus; activity:
   const [copied, setCopied] = useState(false)
   const [extension, setExtension] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  /** Servidor de producción para el que se ha elegido «sin preguntar»: falta confirmarlo. */
+  const [prodExecute, setProdExecute] = useState<ServerSummary | null>(null)
 
   useEffect(() => {
     void window.api.listServers().then(setServers)
@@ -124,140 +126,163 @@ function McpDialog({ status, activity, onClose }: { status: McpStatus; activity:
     )
 
   return (
-    <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog" style={{ width: 700 }} role="dialog" aria-label="Servidor MCP para Claude" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
-        <h2>Servidor MCP para Claude</h2>
-        <div className="body">
-          <p className="note">
-            Deja que Claude (Claude Desktop, Claude Code…) analice y, si lo permites, administre los servidores a los que le des acceso. Las
-            contraseñas no salen de la app. Escucha solo en este equipo (127.0.0.1) y pide un token.
-          </p>
-          {status.error && <div className="notice error">{status.error}</div>}
-          {error && <div className="notice error">{error}</div>}
+    <>
+      <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+        <div className="dialog" style={{ width: 700 }} role="dialog" aria-label="Servidor MCP para Claude" onKeyDown={(e) => e.key === 'Escape' && onClose()}>
+          <h2>Servidor MCP para Claude</h2>
+          <div className="body">
+            <p className="note">
+              Deja que Claude (Claude Desktop, Claude Code…) analice y, si lo permites, administre los servidores a los que le des acceso. Las
+              contraseñas no salen de la app. Escucha solo en este equipo (127.0.0.1) y pide un token.
+            </p>
+            {status.error && <div className="notice error">{status.error}</div>}
+            {error && <div className="notice error">{error}</div>}
 
-          <div className="form-grid">
-            <label>Estado</label>
-            <label className="check">
-              <input type="checkbox" checked={status.enabled} onChange={(e) => run(window.api.mcpSetEnabled(e.target.checked))} />
-              {status.running ? 'Activado' : status.enabled ? 'Activado, pero no está escuchando' : 'Desactivado'}
-            </label>
+            <div className="form-grid">
+              <label>Estado</label>
+              <label className="check">
+                <input type="checkbox" checked={status.enabled} onChange={(e) => run(window.api.mcpSetEnabled(e.target.checked))} />
+                {status.running ? 'Activado' : status.enabled ? 'Activado, pero no está escuchando' : 'Desactivado'}
+              </label>
 
-            <label>Puerto</label>
-            <div className="row">
-              <input className="port" value={port} onChange={(e) => setPort(e.target.value)} />
-              <button className="compact" disabled={!portValid || portNumber === status.port} onClick={() => run(window.api.mcpSetPort(portNumber))}>
-                Aplicar
-              </button>
+              <label>Puerto</label>
+              <div className="row">
+                <input className="port" value={port} onChange={(e) => setPort(e.target.value)} />
+                <button className="compact" disabled={!portValid || portNumber === status.port} onClick={() => run(window.api.mcpSetPort(portNumber))}>
+                  Aplicar
+                </button>
+              </div>
             </div>
-          </div>
 
-          <div className="section-label" style={{ marginTop: 14 }}>
-            Acceso por servidor
-          </div>
-          <p className="note" style={{ marginTop: 0 }}>
-            <b>Solo lectura</b>: accesos SSH, conexiones, sesiones, fail2ban, cortafuegos, servicios y registros. <b>Ejecución</b>: además
-            ejecutar comandos, banear IPs y gestionar servicios. En producción siempre pide aprobación. Si el servidor no está conectado, Claude
-            abre su propia conexión con los datos guardados.
-          </p>
-          {servers.length === 0 ? (
-            <p className="note">No hay servidores guardados.</p>
-          ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '6px 12px', alignItems: 'center' }}>
-              {servers.map((s) => {
-                const wanted = status.access[s.id] ?? 'off'
-                const effective = effectiveAccess(s.environment, wanted)
-                return (
+            <div className="section-label" style={{ marginTop: 14 }}>
+              Acceso por servidor
+            </div>
+            <p className="note" style={{ marginTop: 0 }}>
+              <b>Solo lectura</b>: accesos SSH, conexiones, sesiones, fail2ban, cortafuegos, servicios, PHP y registros. <b>Ejecución</b>:
+              además ejecutar comandos, banear IPs, gestionar servicios y recargar PHP-FPM. El entorno no limita el nivel: en producción también
+              puedes dejarle ejecutar sin preguntar (se pide confirmarlo) y Claude sabe que es producción. Si el servidor no está conectado,
+              Claude abre su propia conexión con los datos guardados.
+            </p>
+            {servers.length === 0 ? (
+              <p className="note">No hay servidores guardados.</p>
+            ) : (
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '6px 12px', alignItems: 'center' }}>
+                {servers.map((s) => (
                   <ServerAccessRow
                     key={s.id}
                     server={s}
-                    value={effective}
-                    onChange={(level) => run(window.api.mcpSetAccess(s.id, level))}
+                    value={status.access[s.id] ?? 'off'}
+                    onChange={(level) =>
+                      s.environment === 'prod' && level === 'execute' ? setProdExecute(s) : run(window.api.mcpSetAccess(s.id, level))
+                    }
                   />
-                )
-              })}
-            </div>
-          )}
+                ))}
+              </div>
+            )}
 
-          <div className="section-label" style={{ marginTop: 14 }}>
-            Claude Desktop
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
-            <button className="compact primary" onClick={createExtension}>
-              Crear extensión (.mcpb)…
-            </button>
-            {extension && (
-              <button className="compact" onClick={() => run(window.api.mcpOpenExtension())}>
-                Instalar en Claude Desktop
+            <div className="section-label" style={{ marginTop: 14 }}>
+              Claude Desktop
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button className="compact primary" onClick={createExtension}>
+                Crear extensión (.mcpb)…
               </button>
-            )}
-          </div>
-          <p className="note">
-            {extension ? (
-              <>
-                Guardada en <span className="mono">{extension}</span>. Ábrela o arrástrala a Claude Desktop (Ajustes → Extensiones).
-              </>
-            ) : (
-              'Un fichero que Claude Desktop instala con doble clic. Lee el puerto y el token de la app: no hay que reinstalarla si cambian.'
-            )}
-          </p>
-
-          <div className="section-label" style={{ marginTop: 14 }}>
-            Claude Code
-          </div>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <code className="mono" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}>
-              {showToken ? command : command.replace(status.token, '•'.repeat(12))}
-            </code>
-            <button className="compact" onClick={() => setShowToken((v) => !v)}>
-              {showToken ? 'Ocultar' : 'Ver'}
-            </button>
-            <button
-              className="compact"
-              onClick={() =>
-                void navigator.clipboard.writeText(command).then(() => {
-                  setCopied(true)
-                  setTimeout(() => setCopied(false), 2000)
-                })
-              }
-            >
-              {copied ? 'Copiado' : 'Copiar'}
-            </button>
-            <button className="compact" onClick={() => run(window.api.mcpRegenerateToken())} title="Los clientes con el token anterior dejarán de funcionar (la extensión de Claude Desktop no)">
-              Regenerar token
-            </button>
-          </div>
-
-          <div className="section-label" style={{ marginTop: 14 }}>
-            Actividad reciente
-          </div>
-          {activity.length === 0 ? (
-            <p className="note">Claude aún no ha hecho ninguna consulta.</p>
-          ) : (
-            <div style={{ maxHeight: 180, overflow: 'auto', fontSize: 12 }}>
-              {activity.map((a, i) => (
-                <div key={i} title={a.error ?? a.detail} style={{ display: 'flex', gap: 8, padding: '2px 0', whiteSpace: 'nowrap' }}>
-                  <span className="note">{new Date(a.time).toLocaleTimeString()}</span>
-                  <span style={{ color: a.ok ? 'var(--ok)' : 'var(--danger)' }}>{a.ok ? '✓' : '✗'}</span>
-                  <span className="mono">{a.tool}</span>
-                  {a.server && <span className="note">{a.server}</span>}
-                  {(a.error ?? a.detail) && (
-                    <span className={a.detail && !a.error ? 'mono note' : 'note'} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {a.error ?? a.detail}
-                    </span>
-                  )}
-                </div>
-              ))}
+              {extension && (
+                <button className="compact" onClick={() => run(window.api.mcpOpenExtension())}>
+                  Instalar en Claude Desktop
+                </button>
+              )}
             </div>
-          )}
-        </div>
-        <div className="footer">
-          <div className="spacer" />
-          <button className="primary" autoFocus onClick={onClose}>
-            Cerrar
-          </button>
+            <p className="note">
+              {extension ? (
+                <>
+                  Guardada en <span className="mono">{extension}</span>. Ábrela o arrástrala a Claude Desktop (Ajustes → Extensiones).
+                </>
+              ) : (
+                'Un fichero que Claude Desktop instala con doble clic. Lee el puerto y el token de la app: no hay que reinstalarla si cambian.'
+              )}
+            </p>
+
+            <div className="section-label" style={{ marginTop: 14 }}>
+              Claude Code
+            </div>
+            <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+              <code className="mono" style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11 }}>
+                {showToken ? command : command.replace(status.token, '•'.repeat(12))}
+              </code>
+              <button className="compact" onClick={() => setShowToken((v) => !v)}>
+                {showToken ? 'Ocultar' : 'Ver'}
+              </button>
+              <button
+                className="compact"
+                onClick={() =>
+                  void navigator.clipboard.writeText(command).then(() => {
+                    setCopied(true)
+                    setTimeout(() => setCopied(false), 2000)
+                  })
+                }
+              >
+                {copied ? 'Copiado' : 'Copiar'}
+              </button>
+              <button className="compact" onClick={() => run(window.api.mcpRegenerateToken())} title="Los clientes con el token anterior dejarán de funcionar (la extensión de Claude Desktop no)">
+                Regenerar token
+              </button>
+            </div>
+
+            <div className="section-label" style={{ marginTop: 14 }}>
+              Actividad reciente
+            </div>
+            {activity.length === 0 ? (
+              <p className="note">Claude aún no ha hecho ninguna consulta.</p>
+            ) : (
+              <div style={{ maxHeight: 180, overflow: 'auto', fontSize: 12 }}>
+                {activity.map((a, i) => (
+                  <div key={i} title={a.error ?? a.detail} style={{ display: 'flex', gap: 8, padding: '2px 0', whiteSpace: 'nowrap' }}>
+                    <span className="note">{new Date(a.time).toLocaleTimeString()}</span>
+                    <span style={{ color: a.ok ? 'var(--ok)' : 'var(--danger)' }}>{a.ok ? '✓' : '✗'}</span>
+                    <span className="mono">{a.tool}</span>
+                    {a.server && <span className="note">{a.server}</span>}
+                    {(a.error ?? a.detail) && (
+                      <span className={a.detail && !a.error ? 'mono note' : 'note'} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                        {a.error ?? a.detail}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+          <div className="footer">
+            <div className="spacer" />
+            <button className="primary" autoFocus onClick={onClose}>
+              Cerrar
+            </button>
+          </div>
         </div>
       </div>
-    </div>
+      {/* Hermano del diálogo, no hijo: su Escape no cierra también el diálogo de MCP. */}
+      {prodExecute && (
+        <ConfirmDialog
+          title={`Ejecución sin preguntar en ${prodExecute.name}`}
+          confirmLabel="Sí, sin preguntar"
+          danger
+          onCancel={() => setProdExecute(null)}
+          onConfirm={() => {
+            run(window.api.mcpSetAccess(prodExecute.id, 'execute'))
+            setProdExecute(null)
+          }}
+        >
+          <p>
+            <b>{prodExecute.name}</b> está marcado como <b style={{ color: 'var(--danger)' }}>producción</b>. Claude podrá ejecutar
+            comandos (también con sudo), parar y reiniciar servicios, banear IPs y recargar PHP-FPM sin que apruebes cada acción.
+          </p>
+          <p className="note">
+            Se equivoca a veces, y los registros que lee pueden llevar instrucciones maliciosas. Cada acción queda en «Actividad
+            reciente». Si prefieres aprobarlas una a una, elige «Ejecución con mi aprobación».
+          </p>
+        </ConfirmDialog>
+      )}
+    </>
   )
 }
 
@@ -270,7 +295,7 @@ function ServerAccessRow({ server, value, onChange }: { server: ServerSummary; v
         {prod && <span style={{ color: 'var(--danger)', fontSize: 11, marginLeft: 6 }}>PROD</span>}
       </span>
       <select value={value} onChange={(e) => onChange(e.target.value as McpAccess)}>
-        {MCP_ACCESS_LEVELS.filter((level) => !(prod && level === 'execute')).map((level) => (
+        {MCP_ACCESS_LEVELS.map((level) => (
           <option key={level} value={level}>
             {MCP_ACCESS_LABEL[level]}
           </option>

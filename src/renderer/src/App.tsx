@@ -14,6 +14,7 @@ import { TransfersPanel } from './components/TransfersPanel'
 import { McpControls } from './components/McpControls'
 import { UpdateControls } from './components/UpdateControls'
 import { ApacheView } from './components/modules/ApacheView'
+import { PhpView } from './components/modules/PhpView'
 import { MysqlView } from './components/modules/MysqlView'
 import { PerformanceView } from './components/modules/PerformanceView'
 import { SecurityView } from './components/modules/SecurityView'
@@ -41,7 +42,7 @@ type Dialog =
   | { kind: 'closeTabs'; tabIds: string[]; then?: () => void }
 
 const ENV_LABEL = { dev: 'DEV', test: 'TEST', prod: 'PROD' } as const
-const MODULE_ICONS: Record<ModuleId, IconName> = { performance: 'chart', services: 'gear', apache: 'globe', mysql: 'database', security: 'shield' }
+const MODULE_ICONS: Record<ModuleId, IconName> = { performance: 'chart', services: 'gear', apache: 'globe', php: 'code', mysql: 'database', security: 'shield' }
 
 export function App() {
   const [servers, setServers] = useState<ServerSummary[]>([])
@@ -419,6 +420,7 @@ export function App() {
                   <div className="module-host" key={conn.fingerprint + String(tab.moduleId)}>
                     {tab.moduleId === 'services' && <ServicesView server={server} onOpenFile={(path) => openEditor(server.id, path)} />}
                     {tab.moduleId === 'apache' && <ApacheView server={server} onOpenFile={(path) => openEditor(server.id, path)} />}
+                    {tab.moduleId === 'php' && <PhpView server={server} onOpenFile={(path) => openEditor(server.id, path)} />}
                     {tab.moduleId === 'mysql' && <MysqlView server={server} onOpenFile={(path) => openEditor(server.id, path)} />}
                     {tab.moduleId === 'security' && <SecurityView server={server} />}
                     {tab.moduleId === 'performance' && <PerformanceView server={server} />}

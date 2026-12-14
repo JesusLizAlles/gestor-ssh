@@ -56,6 +56,20 @@ Es un proyecto de código abierto con [licencia MIT](LICENSE). Los instaladores 
   - **Apache**: versión, servicio, sitios (activar/desactivar con `a2ensite`/`a2dissite` en Debian/Ubuntu, y después
     «probar configuración y recargar»), ficheros de configuración, `configtest`, hosts virtuales (`-S`), módulos (`-M`) y
     registro de errores.
+  - **PHP**: pensado para tener cada web en su versión de PHP con PHP-FPM.
+    - *Versiones*: las instaladas (Debian/Ubuntu: `/etc/php/X.Y`, varias a la vez), a cuál apunta `php`, su PHP-FPM
+      (estado, al arrancar) y su mod_php de Apache. Por cada SAPI (cli, fpm, apache2), los ajustes principales de
+      `php.ini` y las extensiones que carga de verdad, con las que no tienen todas resaltadas: lo que se olvida al pasar
+      de mod_php a FPM. «Probar y recargar» hace `php-fpmX.Y -t` y solo si está bien `systemctl reload`.
+    - *Pools de PHP-FPM*: versión, socket, usuario, `pm` y `pm.max_children`, procesos vivos con su memoria media y
+      máxima (con sudo, la PSS, que descuenta lo compartido; sin él, la RSS), lo que ocuparía el pool lleno y cuántas
+      veces llegó a `pm.max_children` en las últimas 24 h. El fichero de cada pool se abre en el editor.
+    - *Webs*: cada vhost de Apache con el PHP con el que corre (mod_php o el pool de FPM, por su socket), la aplicación
+      de su `DocumentRoot` (Laravel con su versión, `require.php` de composer.json, WordPress, PHP suelto o estática) y
+      los cron que la ejecutan con su binario de PHP. Avisa de lo que no cuadra: composer.json pide otra versión, el
+      cron usa otro PHP que la web (un `php` a secas es el de por defecto), un socket que no es de ningún pool, FPM parado
+      o `config.platform.php` fijado a otra versión.
+    - *Registro de PHP-FPM*.
   - **MySQL / MariaDB**: servicio, bases de datos con número de tablas y tamaño, variables de estado, procesos en curso
     (con «Matar»), ficheros `.cnf` y registro. Entra con `sudo mysql` (root por el socket, lo normal en Debian/Ubuntu) o,
     sin sudo, con el `~/.my.cnf` del usuario.
@@ -122,9 +136,15 @@ desde el botón «Claude MCP» de la barra de estado (viene desactivado).
 | Nivel | Qué puede hacer Claude |
 | --- | --- |
 | Sin acceso | No ve el servidor. |
-| Solo lectura | `ssh_access_report` (fallos por IP con país, accesos correctos), `network_connections`, `active_sessions`, `fail2ban_status`, `firewall_status`, `services_list`, `service_logs`, `server_performance` (CPU, carga, memoria, red y disco de ahora y, con sysstat, resumen e histórico del periodo). |
-| Ejecución con mi aprobación | Además `run_command`, `fail2ban_ban` y `service_action`: la app enseña el comando y no se ejecuta hasta pulsar «Ejecutar» (5 minutos para responder; si no, se rechaza). |
-| Ejecución sin preguntar | Igual, sin confirmación. En producción se rebaja siempre a «con mi aprobación». |
+| Solo lectura | `ssh_access_report` (fallos por IP con país, accesos correctos), `network_connections`, `active_sessions`, `fail2ban_status`, `firewall_status`, `services_list`, `service_logs`, `server_performance` (CPU, carga, memoria, red y disco de ahora y, con sysstat, resumen e histórico del periodo), `php_overview`, `php_fpm_pools` y `php_sites` (lo mismo que el módulo PHP). |
+| Ejecución con mi aprobación | Además `run_command`, `fail2ban_ban`, `service_action` y `php_fpm_reload`: la app enseña el comando y no se ejecuta hasta pulsar «Ejecutar» (5 minutos para responder; si no, se rechaza). |
+| Ejecución sin preguntar | Igual, sin confirmación. |
+
+El **entorno** (desarrollo, pruebas, producción) es una etiqueta: no limita el nivel. Así un servidor de producción puede
+estar marcado como tal y aun así dejar que Claude trabaje sin preguntar; al elegirlo, la app pide confirmarlo, y
+`list_servers` le dice a Claude el entorno de cada servidor para que vaya con cuidado. Hasta la versión 0.8.0, en
+producción «sin preguntar» se rebajaba a «con mi aprobación»: al actualizar, esos servidores se quedan en «con mi
+aprobación» (lo que de verdad tenían) y hay que volver a elegir «sin preguntar» si se quiere.
 
 - Si el servidor está conectado en la app, Claude usa esa conexión (y su contraseña de sudo, que nunca le llega). Si no,
   abre una conexión propia con los datos guardados, que se cierra tras 10 minutos sin uso o al cambiar el acceso.

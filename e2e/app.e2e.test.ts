@@ -49,7 +49,7 @@ describe.skipIf(!sshdAvailable)('Gestor SSH (E2E)', () => {
       privateKeyPath: sshd.clientKeyPath,
       environment: 'test',
       initialPath: www,
-      modules: ['performance', 'services', 'apache', 'mysql', 'security']
+      modules: ['performance', 'services', 'apache', 'php', 'mysql', 'security']
     }
     await writeFile(join(userData, 'servers.json'), JSON.stringify({ version: 1, servers: [server] }))
 
@@ -181,10 +181,13 @@ describe.skipIf(!sshdAvailable)('Gestor SSH (E2E)', () => {
     await shot('07-servicios')
   })
 
-  it('abre Apache y MySQL (instalados o no)', async () => {
+  it('abre Apache, PHP y MySQL (instalados o no)', async () => {
     await page.locator('.module-row', { hasText: 'Apache' }).click()
     await page.locator('.tab-body:not(.hidden) .module-header, .tab-body:not(.hidden) .welcome:has-text("no está instalado")').first().waitFor({ timeout: 15_000 })
     await shot('08-apache')
+    await page.locator('.module-row', { hasText: 'PHP' }).click()
+    await page.locator('.tab-body:not(.hidden) .module-header, .tab-body:not(.hidden) .welcome:has-text("no está instalado")').first().waitFor({ timeout: 30_000 })
+    await shot('08b-php')
     await page.locator('.module-row', { hasText: 'MySQL' }).click()
     await page.locator('.tab-body:not(.hidden) .module-header, .tab-body:not(.hidden) .welcome:has-text("no está instalado")').first().waitFor({ timeout: 15_000 })
     await shot('09-mysql')

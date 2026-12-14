@@ -10,6 +10,7 @@ import { MCP_ACCESS_LABEL, type McpAccess, type McpApprovalRequest } from '@shar
 import type { ModuleCall, ModuleCalls, ServiceAction } from '@shared/modules'
 import { SUDO_PASSWORD_REQUIRED } from '@shared/modules'
 import { downsample, pointFromSamples, summarize, type PerfMetric, type PerfPoint } from '@shared/performance'
+import { isPhpBranch, type MemoryStats } from '@shared/php'
 import { isJailName, isListening, isLoopback, isPrivate, summarizeFailures, type SocketEntry } from '@shared/security'
 import type { ServerConfig } from '@shared/types'
 import type { ServerSession } from '../ssh/sessions'
@@ -406,6 +407,74 @@ export function registerTools(mcp: McpServer, deps: ToolDeps): void {
     }
   )
 
+  const mb = (stats: MemoryStats | null) =>
+    stats && { totalMb: Math.round(stats.total / 1024), averageMb: Math.round(stats.average / 1024), maxMb: Math.round(stats.max / 1024) }
+
+  tool(
+    'php_overview',
+    'Versiones de PHP instaladas: CLI (y a cuál apunta «php»), PHP-FPM (servicio y estado), mod_php de Apache, y por cada SAPI (cli, fpm, apache2) los ajustes principales de php.ini y las extensiones cargadas. «extensionDifferences» dice qué extensiones no tienen todas las SAPI de una versión.',
+    { server: serverArg },
+    READ_ONLY,
+    async ({ server }) => {
+      const { config, session } = await resolve(server, 'read')
+      const overview = await deps.call(session, 'php.overview', {})
+      const versions = overview.versions.map((v) => {
+        const withExt = v.sapis.filter((s) => s.extensions)
+        const differences: Record<string, string[]> = {}
+        for (const ext of new Set(withExt.flatMap((s) => s.extensions!))) {
+          const having = withExt.filter((s) => s.extensions!.includes(ext)).map((s) => s.sapi)
+          if (having.length < withExt.length) differences[ext] = having
+        }
+        return { ...v, extensionDifferences: differences }
+      })
+      return { server: config.name, value: { server: config.name, ...overview, versions } }
+    }
+  )
+
+  tool(
+    'php_fpm_pools',
+    'Pools de PHP-FPM: versión, socket (listen), usuario, pm y sus límites (pm.max_children…), ajustes php_admin_value, procesos vivos con su memoria (PSS con sudo: descuenta lo compartido; si no, RSS) y cuántas veces llegó a pm.max_children en las últimas 24 h. «worstCaseMb» = pm.max_children × memoria media: lo que puede ocupar el pool lleno. También el estado de cada maestro y las últimas líneas de aviso de los registros.',
+    { server: serverArg, sudo: sudoArg },
+    READ_ONLY,
+    async ({ server, sudo }) => {
+      const { config, session } = await resolve(server, 'read')
+      const data = await deps.call(session, 'php.pools', { sudo })
+      return {
+        server: config.name,
+        value: {
+          server: config.name,
+          memoryKind: data.pssUnavailable ? 'rss' : 'pss',
+          pools: data.pools.map(({ rss, pss, ...pool }) => {
+            const memory = mb(pss ?? rss)
+            return {
+              ...pool,
+              memory,
+              worstCaseMb: memory && pool.maxChildren !== null ? memory.averageMb * pool.maxChildren : null
+            }
+          }),
+          masters: data.masters.map((m) => ({ ...m, rssMb: Math.round(m.rssKb / 1024) })),
+          logs: data.logs.map((l) => ({ ...l, lines: l.lines.slice(-30) }))
+        }
+      }
+    }
+  )
+
+  tool(
+    'php_sites',
+    `Webs de Apache y el PHP con el que corre cada una (mod_php X.Y o el pool de PHP-FPM, por su socket), la aplicación de su DocumentRoot (Laravel con su versión, composer con require.php y config.platform.php, WordPress, PHP suelto o estática), los cron que la ejecutan con su binario de PHP, y avisos de lo que no cuadra (composer.json pide otra versión, el cron usa otro PHP que la web, socket sin pool, FPM parado). Para leer los crontab de los usuarios hace falta sudo. ${UNTRUSTED}`,
+    { server: serverArg, sudo: sudoArg, onlyPhp: z.boolean().default(true).describe('Solo las webs con PHP (sin las estáticas)') },
+    READ_ONLY,
+    async ({ server, sudo, onlyPhp }) => {
+      const { config, session } = await resolve(server, 'read')
+      const data = await deps.call(session, 'php.sites', { sudo })
+      const sites = onlyPhp ? data.sites.filter((s) => s.app && s.app.kind !== 'static' && s.app.kind !== 'missing') : data.sites
+      return {
+        server: config.name,
+        value: { server: config.name, ...data, totalSites: data.sites.length, withWarnings: sites.filter((s) => s.warnings.length).length, sites }
+      }
+    }
+  )
+
   tool(
     'fail2ban_ban',
     'Bloquea (ban) o desbloquea (unban) una IP en una jail de fail2ban. No deja bloquear la IP desde la que está conectada la app.',
@@ -433,6 +502,19 @@ export function registerTools(mcp: McpServer, deps: ToolDeps): void {
     enable: 'Habilitar',
     disable: 'Deshabilitar'
   }
+
+  tool(
+    'php_fpm_reload',
+    'Prueba la configuración de una versión de PHP-FPM (php-fpmX.Y -t) y, solo si es correcta, la recarga sin cortar lo que se está atendiendo (systemctl reload). Si la prueba falla, no recarga y devuelve el error.',
+    { server: serverArg, version: z.string().refine(isPhpBranch, 'versión no válida').describe('Rama de PHP, p. ej. 8.2') },
+    WRITE,
+    async ({ server, version }) => {
+      const target = await resolve(server, 'execute')
+      const detail = `php-fpm${version} -t && systemctl reload php${version}-fpm`
+      await authorize(target, `Probar y recargar PHP-FPM ${version}`, detail, true)
+      return { server: target.config.name, detail, value: await deps.call(target.session, 'php.reload', { version }) }
+    }
+  )
 
   tool(
     'service_action',

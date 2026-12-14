@@ -148,3 +148,26 @@ export function useLoad<T>(fn: () => Promise<T>): { data: T | null; error: strin
   useEffect(reload, [reload])
   return { data, error, loading, reload }
 }
+
+/** «Usar sudo» por servidor (comodidad: se recuerda en este equipo). */
+export function useStoredFlag(key: string, initial: boolean): [boolean, (value: boolean) => void] {
+  const [value, setValue] = useState(() => {
+    try {
+      const stored = localStorage.getItem(key)
+      return stored === null ? initial : stored === '1'
+    } catch {
+      return initial
+    }
+  })
+  return [
+    value,
+    (next) => {
+      setValue(next)
+      try {
+        localStorage.setItem(key, next ? '1' : '0')
+      } catch {
+        // Sin almacenamiento: dura lo que la pestaña.
+      }
+    }
+  ]
+}

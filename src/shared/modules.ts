@@ -2,10 +2,11 @@
 // Aquí van los tipos que comparten los dos procesos y los analizadores de la salida de los comandos.
 
 import type { PerfHistory, PerfHours, PerfSample } from './performance'
+import type { PhpOverview, PhpPools, PhpSites } from './php'
 import type { ConnectionsResult, Fail2banResult, FirewallResult, SessionsResult, SshLogResult, SshPeriod } from './security'
 
-export type ModuleId = 'performance' | 'services' | 'apache' | 'mysql' | 'security'
-export const MODULE_IDS = ['performance', 'services', 'apache', 'mysql', 'security'] as const satisfies readonly ModuleId[]
+export type ModuleId = 'performance' | 'services' | 'apache' | 'php' | 'mysql' | 'security'
+export const MODULE_IDS = ['performance', 'services', 'apache', 'php', 'mysql', 'security'] as const satisfies readonly ModuleId[]
 
 export interface ModuleInfo {
   id: ModuleId
@@ -21,6 +22,11 @@ export const MODULES: readonly ModuleInfo[] = [
   },
   { id: 'services', name: 'Servicios', description: 'Servicios de systemd: estado, arrancar, parar, reiniciar, habilitar y registro.' },
   { id: 'apache', name: 'Apache', description: 'Estado, prueba de configuración, sitios (activar/desactivar), módulos y registro de errores.' },
+  {
+    id: 'php',
+    name: 'PHP',
+    description: 'Versiones instaladas, pools de PHP-FPM con su memoria real, qué PHP usa cada web y su cron, y recargar FPM.'
+  },
   { id: 'mysql', name: 'MySQL / MariaDB', description: 'Estado del servicio, bases de datos con su tamaño, procesos en curso, configuración y registro.' },
   {
     id: 'security',
@@ -139,6 +145,10 @@ export interface ModuleCalls {
   'performance.sample': { args: { disks: boolean }; result: PerfSample }
   'performance.history': { args: { hours: PerfHours }; result: PerfHistory }
   'performance.setup': { args: Record<string, never>; result: CommandReport }
+  'php.overview': { args: Record<string, never>; result: PhpOverview }
+  'php.pools': { args: { sudo: boolean }; result: PhpPools }
+  'php.sites': { args: { sudo: boolean }; result: PhpSites }
+  'php.reload': { args: { version: string }; result: CommandReport }
 }
 
 export type ModuleCall = keyof ModuleCalls
