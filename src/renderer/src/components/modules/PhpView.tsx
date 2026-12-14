@@ -230,7 +230,7 @@ function Memory({ stats, field }: { stats: MemoryStats | null; field: 'average' 
 
 function PoolsTab({ call, sudo, onOpenFile }: { call: Call; sudo: boolean; onOpenFile: (path: string) => void }) {
   const pools = useLoad(useCallback(() => call('php.pools', { sudo }), [call, sudo]))
-  if (pools.loading && !pools.data) return <div className="empty-note">Leyendo los pools…</div>
+  if (pools.loading && !pools.data) return <div className="empty-note loading">Leyendo los pools…</div>
   if (pools.error) return <div className="notice error">{pools.error}</div>
   const data = pools.data!
   if (!data.pools.length) {
@@ -348,7 +348,7 @@ function appLabel(site: PhpSite): string {
 function SitesTab({ call, sudo, onOpenFile }: { call: Call; sudo: boolean; onOpenFile: (path: string) => void }) {
   const sites = useLoad(useCallback(() => call('php.sites', { sudo }), [call, sudo]))
   const [onlyPhp, setOnlyPhp] = useState(true)
-  if (sites.loading && !sites.data) return <div className="empty-note">Leyendo los vhosts de Apache y sus aplicaciones…</div>
+  if (sites.loading && !sites.data) return <div className="empty-note loading">Leyendo los vhosts de Apache y sus aplicaciones…</div>
   if (sites.error) return <div className="notice error">{sites.error}</div>
   const data = sites.data!
   const withPhp = data.sites.filter((s) => s.app && s.app.kind !== 'static' && s.app.kind !== 'missing')
@@ -438,7 +438,7 @@ function SitesTab({ call, sudo, onOpenFile }: { call: Call; sudo: boolean; onOpe
 
 function LogsTab({ call, sudo, server }: { call: Call; sudo: boolean; server: ServerSummary }) {
   const pools = useLoad(useCallback(() => call('php.pools', { sudo }), [call, sudo]))
-  if (pools.loading && !pools.data) return <div className="empty-note">Buscando los registros…</div>
+  if (pools.loading && !pools.data) return <div className="empty-note loading">Buscando los registros…</div>
   if (pools.error) return <div className="notice error">{pools.error}</div>
   const logs = pools.data!.logs
   const denied = logs.filter((l) => l.denied)
