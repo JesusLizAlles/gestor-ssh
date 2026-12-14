@@ -60,10 +60,16 @@ export function PhpView({ server, onOpenFile }: Props) {
         onChange={setTab}
       />
       <div className="module-body">
-        {tab === 'versions' && <VersionsTab key={refreshKey} data={data} call={call} />}
-        {tab === 'pools' && <PoolsTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} onOpenFile={onOpenFile} />}
-        {tab === 'sites' && <SitesTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} onOpenFile={onOpenFile} />}
-        {tab === 'logs' && <LogsTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} server={server} />}
+        {tab === 'logs' ? (
+          <LogsTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} server={server} />
+        ) : (
+          // Varias tablas seguidas: que no se encojan (cada una tiene su propio desplazamiento); se desplaza el cuerpo.
+          <div style={{ flex: 'none' }}>
+            {tab === 'versions' && <VersionsTab key={refreshKey} data={data} call={call} />}
+            {tab === 'pools' && <PoolsTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} onOpenFile={onOpenFile} />}
+            {tab === 'sites' && <SitesTab key={`${refreshKey}-${sudo}`} call={call} sudo={sudo} onOpenFile={onOpenFile} />}
+          </div>
+        )}
       </div>
     </div>
   )

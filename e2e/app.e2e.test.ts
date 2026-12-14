@@ -188,6 +188,13 @@ describe.skipIf(!sshdAvailable)('Gestor SSH (E2E)', () => {
     await page.locator('.module-row', { hasText: 'PHP' }).click()
     await page.locator('.tab-body:not(.hidden) .module-header, .tab-body:not(.hidden) .welcome:has-text("no está instalado")').first().waitFor({ timeout: 30_000 })
     await shot('08b-php')
+    if (await page.locator('.tab-body:not(.hidden) .module-header').count()) {
+      for (const [subtab, name] of [['Pools de PHP-FPM', '08c-php-pools'], ['Webs', '08d-php-webs']] as const) {
+        await page.locator('.tab-body:not(.hidden) .subtab', { hasText: subtab }).click()
+        await page.locator('.tab-body:not(.hidden) .module-body table, .tab-body:not(.hidden) .module-body .empty-note, .tab-body:not(.hidden) .module-body .notice').first().waitFor({ timeout: 30_000 })
+        await shot(name)
+      }
+    }
     await page.locator('.module-row', { hasText: 'MySQL' }).click()
     await page.locator('.tab-body:not(.hidden) .module-header, .tab-body:not(.hidden) .welcome:has-text("no está instalado")').first().waitFor({ timeout: 15_000 })
     await shot('09-mysql')
